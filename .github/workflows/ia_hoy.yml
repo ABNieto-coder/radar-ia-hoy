@@ -1,0 +1,97 @@
+name: Radar IA Hoy - Video Pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      headline:
+        description: "Cintillo amarillo superior"
+        required: true
+        default: "¿IA QUE LEE TU RESPIRACIÓN?"
+      date_label:
+        description: "Etiqueta superior (ej. IA HOY · 9 DIC 2026)"
+        required: true
+        default: "IA HOY · 9 DIC 2026"
+      script:
+        description: "Guion en español para locución rápida"
+        required: true
+      clip_urls:
+        description: "URLs de clips MP4 separadas por coma"
+        required: true
+      caption:
+        description: "Caption y hashtags para Instagram Reels"
+        required: false
+        default: ""
+      publicar_ig:
+        description: "¿Publicar automáticamente en Instagram Reels?"
+        type: boolean
+        required: false
+        default: false
+      voice_rate:
+        description: "Velocidad Edge TTS (ej. +15%)"
+        required: false
+        default: "+15%"
+  repository_dispatch:
+    types: [render-ia-hoy]
+
+permissions:
+  contents: write
+
+jobs:
+  render-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Instalar FFmpeg y fuentes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Ejecutar pipeline IA HOY
+        env:
+          PYTHONUNBUFFERED: "1"
+          INPUT_HEADLINE: ${{ github.event.inputs.headline || github.event.client_payload.headline }}
+          INPUT_DATE_LABEL: ${{ github.event.inputs.date_label || github.event.client_payload.date_label }}
+          INPUT_SCRIPT: ${{ github.event.inputs.script || github.event.client_payload.script }}
+          INPUT_CLIP_URLS: ${{ github.event.inputs.clip_urls || github.event.client_payload.clip_urls }}
+          INPUT_CAPTION: ${{ github.event.inputs.caption || github.event.client_payload.caption }}
+          INPUT_PUBLICAR_IG: ${{ github.event.inputs.publicar_ig || github.event.client_payload.publicar_ig || 'false' }}
+          INPUT_VOICE_RATE: ${{ github.event.inputs.voice_rate || github.event.client_payload.voice_rate || '+15%' }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_ADMIN_CHAT_ID: ${{ secrets.TELEGRAM_ADMIN_CHAT_ID }}
+        run: python ia_hoy_bot.py
+
+      - name: Subir MP4 como artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ia-hoy-video-mp4
+          path: output/final_tiktok_ia_hoy.mp4
+          retention-days: 14
+
+      - name: Guardar registro de publicaciones
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ -f ia_hoy_log.csv ]; then
+            git add ia_hoy_log.csv
+            if ! git diff --staged --quiet; then
+              git commit -m "Actualiza ia_hoy_log.csv"
+              git pull --rebase origin main && git push origin main
+            fi
+          fi
